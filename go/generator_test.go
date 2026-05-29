@@ -110,6 +110,76 @@ func TestGenerateInvalidSlotSize(t *testing.T) {
 	}
 }
 
+func TestGetCron(t *testing.T) {
+	tests := []struct {
+		name            string
+		existingCrons   []string
+		runsPerDay      int
+		maxRunsPerSlot  int
+		slotSizeMinutes int
+		wantErr         bool
+		wantCron        string
+	}{
+		{
+			name:            "Invalid - zero runs per day",
+			existingCrons:   []string{},
+			runsPerDay:      0,
+			maxRunsPerSlot:  1,
+			slotSizeMinutes: 60,
+			wantErr:         true,
+			wantCron:        "",
+		},
+		{
+			name:            "Valid input with existing cron",
+			existingCrons:   []string{"0 * * * *"},
+			runsPerDay:      24,
+			maxRunsPerSlot:  2,
+			slotSizeMinutes: 60,
+			wantErr:         false,
+			wantCron:        "0 * * * *",
+		},
+		{
+			name:            "Three existing hourly crons with one new run",
+			existingCrons:   []string{"0 * * * *", "0 * * * *", "5 * * * *", "5 * * * *"},
+			runsPerDay:      1,
+			maxRunsPerSlot:  2,
+			slotSizeMinutes: 15,
+			wantErr:         false,
+			wantCron:        "30 0 * * *",
+		},
+		{
+			name:            "15-minute intervals",
+			existingCrons:   []string{"0 */2 * * *"},
+			runsPerDay:      12,
+			maxRunsPerSlot:  2,
+			slotSizeMinutes: 15,
+			wantErr:         false,
+			wantCron:        "0 */2 * * *",
+		},
+		{
+			name:            "30-minute intervals",
+			existingCrons:   []string{"0 * * * *"},
+			runsPerDay:      48,
+			maxRunsPerSlot:  2,
+			slotSizeMinutes: 30,
+			wantErr:         false,
+			wantCron:        "0,30 * * * *",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetCron(tt.existingCrons, tt.runsPerDay, tt.maxRunsPerSlot, tt.slotSizeMinutes)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("GetCron() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && tt.wantCron != "" && got != tt.wantCron {
+				t.Errorf("GetCron() = %v, want %v", got, tt.wantCron)
+			}
+		})
+	}
+}
+
 func TestDailyRunMinutes(t *testing.T) {
 	times, err := dailyRunMinutes("15,45 8,20 * * *")
 	if err != nil {
