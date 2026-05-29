@@ -5,13 +5,13 @@ Generate cron expressions distributed across daily time slots.
 ## Install
 
 ```bash
-npm install @bathinamounika/cron-generator
+npm install @bathina_mounika/cron-generator
 ```
 
 ## Usage
 
 ```typescript
-import { generate } from "@bathinamounika/cron-generator";
+import { generate } from "@bathina_mounika/cron-generator";
 
 const crons = generate({
   existingCrons: [],

@@ -62,11 +62,11 @@ crons = generate(Config(
 ### TypeScript / Node.js
 
 ```bash
-npm install @bathinamounika/cron-generator
+npm install @bathina_mounika/cron-generator
 ```
 
 ```typescript
-import { generate } from "@bathinamounika/cron-generator";
+import { generate } from "@bathina_mounika/cron-generator";
 
 const crons = generate({
   existingCrons: [],
