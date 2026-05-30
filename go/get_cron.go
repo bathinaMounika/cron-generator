@@ -2,25 +2,18 @@ package crongenerator
 
 import (
 	"fmt"
-	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
 )
 
-// slotMap tracks run counts per time slot (s0 … sN-1).
-type slotMap map[string]int
-
-func initializeSlotMap(numSlots int) slotMap {
-	slots := make(slotMap, numSlots)
-	for i := 0; i < numSlots; i++ {
-		slots[fmt.Sprintf("s%d", i)] = 0
-	}
-	return slots
+func initializeSlotCounts(numSlots int) []int {
+	return make([]int, numSlots)
 }
 
-func updateSlotMap(slots slotMap, spec string, startTime, endTime time.Time, numSlots, slotSizeMinutes int) error {
+func updateSlotCounts(slots []int, spec string, startTime, endTime, startDay time.Time, numSlots, slotSizeMinutes int) error {
 	schedule, err := cron.ParseStandard(spec)
 	if err != nil {
 		return err
@@ -28,7 +21,6 @@ func updateSlotMap(slots slotMap, spec string, startTime, endTime time.Time, num
 
 	secondsPerSlot := slotSizeMinutes * 60
 	t := startTime
-	startDay := time.Now().UTC().Truncate(24 * time.Hour)
 
 	for t.Before(endTime) {
 		next := schedule.Next(t)
@@ -40,10 +32,10 @@ func updateSlotMap(slots slotMap, spec string, startTime, endTime time.Time, num
 		slotStart := startSeconds / secondsPerSlot
 		slotEnd := (startSeconds + secondsPerSlot - 1) / secondsPerSlot
 
-		slots[fmt.Sprintf("s%d", slotStart)]++
+		slots[slotStart]++
 
 		if slotEnd < numSlots && slotEnd != slotStart {
-			slots[fmt.Sprintf("s%d", slotEnd)]++
+			slots[slotEnd]++
 		}
 
 		t = next
@@ -53,12 +45,16 @@ func updateSlotMap(slots slotMap, spec string, startTime, endTime time.Time, num
 
 func generateMinuteOptions(runsPerHour, slotSizeMinutes int) []string {
 	interval := 60 / runsPerHour
-	var options []string
+	optionCap := interval / slotSizeMinutes
+	if optionCap < 1 {
+		optionCap = 1
+	}
+	options := make([]string, 0, optionCap)
 	for start := 0; start < interval; start += slotSizeMinutes {
-		var combination []string
+		combination := make([]string, 0, runsPerHour)
 		for i := 0; i < runsPerHour; i++ {
 			minute := (start + i*interval) % 60
-			combination = append(combination, fmt.Sprintf("%d", minute))
+			combination = append(combination, strconv.Itoa(minute))
 		}
 		options = append(options, strings.Join(combination, ","))
 	}
@@ -66,32 +62,29 @@ func generateMinuteOptions(runsPerHour, slotSizeMinutes int) []string {
 }
 
 func generateCandidateCron(runsPerDay, startHour int, fixedMinute string) (string, error) {
-	if runsPerDay == 24 || runsPerDay > 24 {
+	if runsPerDay >= 24 {
 		return fmt.Sprintf("%s * * * *", fixedMinute), nil
 	}
-
-	interval := float64(minutesPerDay) / float64(runsPerDay)
-	intervalHours := int(math.Round(interval / 60.0))
 
 	if runsPerDay == 1 {
 		return fmt.Sprintf("%s %d * * *", fixedMinute, startHour), nil
 	}
-	if intervalHours*runsPerDay == 24 {
-		end := 23
-		step := intervalHours
+	if 24%runsPerDay == 0 {
+		step := 24 / runsPerDay
 		if startHour == 0 {
 			return fmt.Sprintf("%s */%d * * *", fixedMinute, step), nil
 		}
-		return fmt.Sprintf("%s %d-%d/%d * * *", fixedMinute, startHour, end, step), nil
+		return fmt.Sprintf("%s %d-23/%d * * *", fixedMinute, startHour, step), nil
 	}
 
 	return "", fmt.Errorf("unable to generate cron expression")
 }
 
 func suggestCron(existingCrons []string, runsPerDay int, startTime, endTime time.Time, numSlots, maxRunsPerSlot, slotSizeMinutes int) (string, error) {
-	slots := initializeSlotMap(numSlots)
+	slots := initializeSlotCounts(numSlots)
+	startDay := startTime.Add(time.Second)
 	for _, spec := range existingCrons {
-		if err := updateSlotMap(slots, spec, startTime, endTime, numSlots, slotSizeMinutes); err != nil {
+		if err := updateSlotCounts(slots, spec, startTime, endTime, startDay, numSlots, slotSizeMinutes); err != nil {
 			return "", err
 		}
 	}
@@ -101,8 +94,9 @@ func suggestCron(existingCrons []string, runsPerDay int, startTime, endTime time
 		maxStartHour = 1
 	}
 
-	runsPerHour := int(math.Ceil(float64(runsPerDay) / 24.0))
+	runsPerHour := (runsPerDay + 23) / 24
 	minuteOptions := generateMinuteOptions(runsPerHour, slotSizeMinutes)
+	candidateSlots := initializeSlotCounts(numSlots)
 
 	for _, fixedMinute := range minuteOptions {
 		for startHour := 0; startHour < maxStartHour; startHour++ {
@@ -111,18 +105,20 @@ func suggestCron(existingCrons []string, runsPerDay int, startTime, endTime time
 				continue
 			}
 
-			maxRuns := 0
-			candidateSlots := initializeSlotMap(numSlots)
-			if err := updateSlotMap(candidateSlots, candidateSpec, startTime, endTime, numSlots, slotSizeMinutes); err != nil {
+			clear(candidateSlots)
+			if err := updateSlotCounts(candidateSlots, candidateSpec, startTime, endTime, startDay, numSlots, slotSizeMinutes); err != nil {
 				continue
 			}
-			for k, count := range candidateSlots {
-				if candidateSlots[k] > 0 && candidateSlots[k]+slots[k] > maxRuns {
-					maxRuns = count + slots[k]
+
+			violatesCapacity := false
+			for i, count := range candidateSlots {
+				if count > 0 && count+slots[i] > maxRunsPerSlot {
+					violatesCapacity = true
+					break
 				}
 			}
 
-			if maxRuns <= maxRunsPerSlot {
+			if !violatesCapacity {
 				return candidateSpec, nil
 			}
 		}

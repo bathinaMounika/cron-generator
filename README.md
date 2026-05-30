@@ -1,6 +1,13 @@
 # Cron Generator
 
+[![Go Benchmarks](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml/badge.svg)](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml)
+[![Benchmark Trend](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/bathinaMounika/cron-generator/gh-pages/dev/bench/benchmark-data.json)](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml)
+
 Multi-language SDK for generating **daily cron expressions** spread evenly across time slots, while respecting existing schedules and per-slot capacity limits.
+
+Recent tuning significantly improved `GetCron` throughput and memory efficiency in realistic production-like cases.
+See exact before/after numbers in [Go performance tuning notes](go/README.md#performance-tuning-notes).
+Highlights include up to ~31% lower latency and ~85% fewer allocations on hot `GetCron` paths.
 
 ## Inputs
 
@@ -82,6 +89,18 @@ const crons = generate({
 2. Existing crons are parsed to count how many runs fall in each slot.
 3. New crons are placed in the least-occupied slots, spread evenly across the day.
 4. Within each slot, the first free minute is chosen to avoid exact time collisions.
+
+## Performance
+
+Go benchmarks show strong throughput for common scheduling patterns, including microsecond-level `Generate` calls for typical hourly spread scenarios.
+
+Run:
+
+```bash
+cd go && go test -run ^$ -bench . -benchmem
+```
+
+See detailed benchmark results in [`go/README.md`](go/README.md).
 
 ## Publishing
 

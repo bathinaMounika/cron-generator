@@ -1,0 +1,49 @@
+name: Go Benchmarks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "go/**"
+      - ".github/workflows/go-benchmarks.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "go/**"
+      - ".github/workflows/go-benchmarks.yml"
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+
+      - name: Run benchmarks
+        run: cd go && go test -run ^$ -bench . -benchmem | tee ../benchmark-output.txt
+
+      - name: Store benchmark result and publish trend data
+        uses: rhysd/github-action-benchmark@v1
+        with:
+          name: Go Benchmark Result
+          tool: "go"
+          output-file-path: benchmark-output.txt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          auto-push: true
+          benchmark-data-dir-path: dev/bench
+          comment-on-alert: true
+          summary-always: true
+          fail-on-alert: false

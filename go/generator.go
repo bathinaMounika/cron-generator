@@ -12,6 +12,8 @@ import (
 
 const minutesPerDay = 1440
 
+var dayFieldNames = [...]string{"day-of-month", "month", "day-of-week"}
+
 // Config holds inputs for cron generation.
 type Config struct {
 	ExistingCrons   []string
@@ -40,10 +42,7 @@ func Generate(cfg Config) ([]string, error) {
 
 	slotsPerDay := minutesPerDay / cfg.SlotSizeMinutes
 	slotRuns := make([]int, slotsPerDay)
-	slotMinutes := make([]map[int]struct{}, slotsPerDay)
-	for i := range slotMinutes {
-		slotMinutes[i] = make(map[int]struct{})
-	}
+	minuteOccupied := make([]bool, minutesPerDay)
 
 	for _, expr := range cfg.ExistingCrons {
 		trimmed := strings.TrimSpace(expr)
@@ -57,7 +56,7 @@ func Generate(cfg Config) ([]string, error) {
 		for _, mod := range times {
 			slot := mod / cfg.SlotSizeMinutes
 			slotRuns[slot]++
-			slotMinutes[slot][mod] = struct{}{}
+			minuteOccupied[mod] = true
 		}
 	}
 
@@ -66,33 +65,25 @@ func Generate(cfg Config) ([]string, error) {
 		return nil, err
 	}
 
-	crons := make([]string, 0, len(selectedSlots))
+	selectedMinutes := make([]int, 0, len(selectedSlots))
 	for _, slot := range selectedSlots {
-		minute, err := pickMinuteInSlot(slot, cfg.SlotSizeMinutes, slotMinutes[slot])
+		minute, err := pickMinuteInSlot(slot, cfg.SlotSizeMinutes, minuteOccupied)
 		if err != nil {
 			return nil, err
 		}
+		selectedMinutes = append(selectedMinutes, minute)
+		slotRuns[slot]++
+		minuteOccupied[minute] = true
+	}
+
+	sort.Ints(selectedMinutes)
+	crons := make([]string, len(selectedMinutes))
+	for i, minute := range selectedMinutes {
 		hour := minute / 60
 		min := minute % 60
-		crons = append(crons, fmt.Sprintf("%d %d * * *", min, hour))
-		slotRuns[slot]++
-		slotMinutes[slot][minute] = struct{}{}
+		crons[i] = fmt.Sprintf("%d %d * * *", min, hour)
 	}
-
-	sort.Slice(crons, func(i, j int) bool {
-		return cronMinuteOfDay(crons[i]) < cronMinuteOfDay(crons[j])
-	})
 	return crons, nil
-}
-
-func cronMinuteOfDay(expr string) int {
-	fields := strings.Fields(expr)
-	if len(fields) < 2 {
-		return 0
-	}
-	minute, _ := strconv.Atoi(fields[0])
-	hour, _ := strconv.Atoi(fields[1])
-	return hour*60 + minute
 }
 
 func pickSlots(slotRuns []int, runsPerDay, maxRunsPerSlot int) ([]int, error) {
@@ -137,14 +128,14 @@ func pickSlots(slotRuns []int, runsPerDay, maxRunsPerSlot int) ([]int, error) {
 	return selected, nil
 }
 
-func pickMinuteInSlot(slot, slotSize int, occupied map[int]struct{}) (int, error) {
+func pickMinuteInSlot(slot, slotSize int, occupied []bool) (int, error) {
 	start := slot * slotSize
 	end := start + slotSize
 	if end > minutesPerDay {
 		end = minutesPerDay
 	}
 	for minute := start; minute < end; minute++ {
-		if _, ok := occupied[minute]; !ok {
+		if !occupied[minute] {
 			return minute, nil
 		}
 	}
@@ -168,21 +159,20 @@ func dailyRunMinutes(expr string) ([]int, error) {
 
 	// Only support daily schedules; reject month/day/week constraints beyond wildcard.
 	for i, field := range fields[2:] {
-		names := []string{"day-of-month", "month", "day-of-week"}
 		if field != "*" {
-			return nil, fmt.Errorf("%s field %q is not supported (use *)", names[i], field)
+			return nil, fmt.Errorf("%s field %q is not supported (use *)", dayFieldNames[i], field)
 		}
 	}
 
 	runs := make([]int, 0, len(minutes)*len(hours))
-	seen := make(map[int]struct{})
+	seen := make([]bool, minutesPerDay)
 	for _, hour := range hours {
 		for _, minute := range minutes {
 			mod := hour*60 + minute
-			if _, ok := seen[mod]; ok {
+			if seen[mod] {
 				continue
 			}
-			seen[mod] = struct{}{}
+			seen[mod] = true
 			runs = append(runs, mod)
 		}
 	}
@@ -200,7 +190,7 @@ func expandField(field string, minVal, maxVal int) ([]int, error) {
 	}
 
 	parts := strings.Split(field, ",")
-	seen := make(map[int]struct{})
+	seen := make([]bool, maxVal-minVal+1)
 	out := make([]int, 0)
 
 	for _, part := range parts {
@@ -240,6 +230,7 @@ func expandField(field string, minVal, maxVal int) ([]int, error) {
 				return nil, fmt.Errorf("invalid range start in %q", base)
 			}
 			end, err := strconv.Atoi(bounds[1])
+
 			if err != nil {
 				return nil, fmt.Errorf("invalid range end in %q", base)
 			}
@@ -261,10 +252,11 @@ func expandField(field string, minVal, maxVal int) ([]int, error) {
 		}
 
 		for _, value := range values {
-			if _, ok := seen[value]; ok {
+			seenIdx := value - minVal
+			if seen[seenIdx] {
 				continue
 			}
-			seen[value] = struct{}{}
+			seen[seenIdx] = true
 			out = append(out, value)
 		}
 	}
