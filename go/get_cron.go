@@ -127,7 +127,12 @@ func suggestCron(existingCrons []string, runsPerDay int, startTime, endTime time
 }
 
 // GetCron returns a single cron expression with runsPerDay daily runs that fits
-// within maxRunsPerSlot per slotSizeMinutes-wide slot, accounting for existingCrons.
+// within maxRunsPerSlot per slotSizeMinutes-wide slot, accounting for
+// existingCrons. Unlike Generate, it returns one consolidated expression
+// (e.g. "0,30 * * * *") rather than multiple individual expressions.
+//
+// It returns an error if runsPerDay is not positive or if no valid schedule
+// can be found within the capacity constraints.
 func GetCron(existingCrons []string, runsPerDay, maxRunsPerSlot, slotSizeMinutes int) (string, error) {
 	if runsPerDay <= 0 {
 		return "", fmt.Errorf("runsPerDay must be positive")

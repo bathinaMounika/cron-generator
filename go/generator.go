@@ -16,13 +16,30 @@ var dayFieldNames = [...]string{"day-of-month", "month", "day-of-week"}
 
 // Config holds inputs for cron generation.
 type Config struct {
-	ExistingCrons   []string
-	RunsPerDay      int
-	MaxRunsPerSlot  int
+	// ExistingCrons lists cron expressions already in use. New schedules will
+	// avoid conflicting with these. Each entry must be a valid 5-field Unix
+	// cron with wildcard day/month/weekday fields (e.g. "30 */2 * * *").
+	ExistingCrons []string
+
+	// RunsPerDay is the number of new cron runs to distribute across the day.
+	// Must be >= 0 for Generate and > 0 for GetCron.
+	RunsPerDay int
+
+	// MaxRunsPerSlot is the maximum number of runs (existing + new) allowed in
+	// any single time slot. Must be > 0.
+	MaxRunsPerSlot int
+
+	// SlotSizeMinutes is the width of each time slot in minutes. Must be > 0
+	// and must evenly divide 1440 (e.g. 1, 5, 10, 15, 20, 30, 60).
 	SlotSizeMinutes int
 }
 
-// Generate returns new daily cron expressions (minute hour * * *) spread across the day.
+// Generate returns new daily cron expressions (minute hour * * *) spread across
+// the day, avoiding conflicts with existing schedules.
+//
+// It returns an error if SlotSizeMinutes does not evenly divide 1440, if
+// MaxRunsPerSlot is not positive, or if the requested RunsPerDay exceeds the
+// available slot capacity.
 func Generate(cfg Config) ([]string, error) {
 	if cfg.RunsPerDay < 0 {
 		return nil, errors.New("runsPerDay must be >= 0")

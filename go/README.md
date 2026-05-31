@@ -1,7 +1,10 @@
 # cron-generator (Go)
 
+[![Go Tests](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-tests.yml/badge.svg)](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-tests.yml)
 [![Go Benchmarks](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml/badge.svg)](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml)
-[![Benchmark Trend](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/bathinaMounika/cron-generator/gh-pages/dev/bench/benchmark-data.json)](https://github.com/bathinaMounika/cron-generator/actions/workflows/go-benchmarks.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/bathinaMounika/cron-generator/go.svg)](https://pkg.go.dev/github.com/bathinaMounika/cron-generator/go)
+[![Go Report Card](https://goreportcard.com/badge/github.com/bathinaMounika/cron-generator/go)](https://goreportcard.com/report/github.com/bathinaMounika/cron-generator/go)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](../LICENSE)
 
 Generate cron expressions distributed across daily time slots.
 
@@ -36,6 +39,58 @@ func main() {
 	// [0 0 * * * 0 6 * * * 0 12 * * * 0 18 * * *]
 }
 ```
+
+### GetCron -- single consolidated expression
+
+`GetCron` returns one cron expression that fires `runsPerDay` times, fitting within
+per-slot capacity limits alongside existing schedules. Use this when your scheduler
+accepts a single cron spec rather than a list.
+
+```go
+spec, err := crongenerator.GetCron(
+    []string{"0 * * * *"}, // existing crons
+    48,                     // runs per day
+    2,                      // max runs per slot
+    30,                     // slot size in minutes
+)
+// "0,30 * * * *"
+```
+
+### When to use Generate vs GetCron
+
+| | `Generate` | `GetCron` |
+|---|---|---|
+| Returns | Multiple `minute hour * * *` expressions | Single consolidated expression (e.g. `*/2 * * * *`) |
+| Best for | Assigning individual job triggers | Schedulers that accept one cron spec |
+| Dependencies | None (pure Go) | `github.com/robfig/cron/v3` |
+
+### Error handling
+
+Both functions return descriptive errors for invalid inputs:
+
+```go
+_, err := crongenerator.Generate(crongenerator.Config{
+    RunsPerDay:      1,
+    MaxRunsPerSlot:  1,
+    SlotSizeMinutes: 7, // does not divide 1440
+})
+// err: "slotSizeMinutes (7) must evenly divide 1440"
+```
+
+### Config fields
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `ExistingCrons` | `[]string` | Valid 5-field Unix cron, daily only (`* * *` for day/month/weekday) | Schedules already in use to avoid conflicts |
+| `RunsPerDay` | `int` | >= 0 for `Generate`, > 0 for `GetCron` | Number of new runs to schedule per day |
+| `MaxRunsPerSlot` | `int` | > 0 | Maximum runs allowed in any single time slot |
+| `SlotSizeMinutes` | `int` | > 0, must evenly divide 1440 (e.g. 1, 5, 10, 15, 20, 30, 60) | Width of each time slot in minutes |
+
+### Limitations
+
+- Only daily schedules are supported (day-of-month, month, and day-of-week fields must be `*`).
+- Cron expressions use standard 5-field Unix format: `minute hour * * *`.
+- `SlotSizeMinutes` must evenly divide 1440 (24 hours).
 
 ## Development
 

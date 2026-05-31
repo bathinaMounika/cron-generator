@@ -15,5 +15,9 @@ node_modules/
 .vscode/
 *.swp
 
+# Coverage
+coverage.out
+*.coverprofile
+
 # OS
 .DS_Store
