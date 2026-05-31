@@ -35,6 +35,15 @@ jobs:
       - name: Run benchmarks
         run: cd go && go test -run ^$ -bench . -benchmem | tee ../benchmark-output.txt
 
+      - name: Ensure gh-pages branch exists
+        run: |
+          if ! git ls-remote --exit-code --heads origin gh-pages; then
+            git switch --orphan gh-pages
+            git commit --allow-empty -m "Initialize gh-pages for benchmark data"
+            git push origin gh-pages
+            git switch -
+          fi
+
       - name: Store benchmark result and publish trend data
         uses: rhysd/github-action-benchmark@v1
         with:
